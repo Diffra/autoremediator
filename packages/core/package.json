@@ -105,7 +105,7 @@
     "ai": "^7.0.179",
     "commander": "^15.1.0",
     "execa": "^10.2.1",
-    "oxc-parser": "^0.158.0",
+    "oxc-parser": "^0.160.0",
     "semver": "^7.8.6",
     "yaml": "catalog:",
     "zod": "^4.6.7"
