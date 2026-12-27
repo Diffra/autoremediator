@@ -108,3 +108,63 @@ jobs:
             exit 0
           fi
           npm publish "$TARBALL" --provenance --access public
+
+  # Lists the release in the official MCP registry, which reads it from npm, so npm comes first.
+  # The registry accepts the Diffra namespace from this repository's own OIDC token; there is no
+  # secret. Not in the npm-publish environment: this job has no reason to be able to publish to npm.
+  publish-mcp-registry:
+    needs: publish
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_REGISTRY: https://registry.modelcontextprotocol.io
+      # Change both together; the checksum is in the release's registry_<version>_checksums.txt.
+      MCP_PUBLISHER_VERSION: 1.8.44
+      MCP_PUBLISHER_SHA256: 960236525986bbca8621766bee374a4c10c991293656c4350490ec87633acc0d
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Every push to master runs this workflow, and most of them do not release anything.
+      - name: Check whether this version is already listed
+        id: listing
+        shell: bash
+        run: |
+          name=$(jq -er .name server.json)
+          version=$(jq -er .version server.json)
+          path=$(jq -rn --arg n "$name" --arg v "$version" '"\($n | @uri)/versions/\($v | @uri)"')
+          status=$(curl --silent --show-error --retry 3 --max-time 30 --output /dev/null \
+            --write-out '%{http_code}' "$MCP_REGISTRY/v0.1/servers/$path")
+          case "$status" in
+            200)
+              echo "$name@$version is already in the MCP registry; nothing to publish."
+              echo "listed=true" >> "$GITHUB_OUTPUT"
+              ;;
+            404) echo "listed=false" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "The MCP registry answered HTTP $status for $name@$version" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Install mcp-publisher
+        if: steps.listing.outputs.listed == 'false'
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/mcp-publisher.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 --output "$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v$MCP_PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" mcp-publisher
+
+      - name: Publish to the MCP registry
+        if: steps.listing.outputs.listed == 'false'
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc --registry "$MCP_REGISTRY"
+          "$RUNNER_TEMP/mcp-publisher" publish
