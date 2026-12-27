@@ -29,19 +29,18 @@ and a test fails when they drift from it or from `package.json` (name, version, 
 
 ## After a release
 
-1. Publish to npm. The registry checks the published tarball for `mcpName`, so the package comes first.
-2. Publish the registry entry from the repository root:
+`.github/workflows/publish-npm.yml` does both steps when a release reaches `master`:
 
-   ```bash
-   mcp-publisher login github
-   mcp-publisher publish
-   ```
+1. It publishes to npm. The registry checks the published tarball for `mcpName`, so the package comes first.
+2. Its `publish-mcp-registry` job publishes `server.json`, and does nothing when that version is
+   already listed. It signs in with the workflow's own GitHub identity, so there is no token to store.
 
-   Install `mcp-publisher` from the
-   [registry releases](https://github.com/modelcontextprotocol/registry/releases). The name must
-   start with `io.github.Diffra/`, so the login has to be an account that can act for that
-   organisation.
-3. Check the listing: `https://registry.modelcontextprotocol.io/v0/servers?search=autoremediator`.
+Then check the listing: `https://registry.modelcontextprotocol.io/v0.1/servers?search=autoremediator`.
+
+If the job failed, run the workflow again from `master`; it skips whatever is already published.
+Publishing from your own machine needs an owner of the `Diffra` organisation and a classic GitHub
+token with the `read:org` scope. A plain `mcp-publisher login github` is refused with a 403, because
+it cannot read organisation roles and only grants your personal namespace.
 
 ## Set once, in GitHub
 
